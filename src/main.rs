@@ -54,6 +54,9 @@ struct Config {
     max_audio_bytes: usize,
     /// Whether to also play the clip on this machine (for no-display setups).
     play_locally: bool,
+    /// Output gain applied to rendered audio (0.0 = silent, 1.0 = full).
+    #[serde(default = "default_volume")]
+    volume: f32,
     /// The default voice/speaker id, keyed by the `v` flag alias (per the
     /// per-flag-defaults pattern). Blank/absent falls back to the module
     /// default (0). There is deliberately no separate `speaker_id` key — `v`
@@ -85,6 +88,10 @@ where
     Ok(v.as_ref().and_then(json_i32))
 }
 
+fn default_volume() -> f32 {
+    1.0
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -92,6 +99,7 @@ impl Default for Config {
             max_chars: 1000,
             max_audio_bytes: 5 * 1024 * 1024,
             play_locally: false,
+            volume: default_volume(),
             v: None,
             reconnect_base_secs: 1,
             reconnect_max_secs: 30,
@@ -590,7 +598,7 @@ async fn run_session(
                     }
 
                     info!("rendering speech for {uuid}: {text:?} (voice {sid})");
-                    let rendered = render(&tts, &text, &cached, sid);
+                    let rendered = render(&tts, &text, &cached, sid, config.volume);
                     let (audio, audio_type) = match rendered {
                         Ok(bytes) => {
                             if bytes.len() > max_audio_bytes {
@@ -693,11 +701,22 @@ fn build_tts(model_dir: &Path) -> Result<OfflineTts, String> {
     OfflineTts::create(&config).ok_or_else(|| "sherpa-onnx OfflineTts::create failed".to_string())
 }
 
+/// Scale normalized PCM samples by `volume`, clamping the gain to 0.0..=1.0 and
+/// each sample to -1.0..=1.0 so a boosted sample never wraps.
+fn apply_gain(samples: &[f32], volume: f32) -> Vec<f32> {
+    let gain = volume.clamp(0.0, 1.0);
+    samples
+        .iter()
+        .map(|s| (s * gain).clamp(-1.0, 1.0))
+        .collect()
+}
+
 fn render(
     tts: &OfflineTts,
     text: &str,
     out: &Path,
     sid: i32,
+    volume: f32,
 ) -> Result<Vec<u8>, String> {
     let gen = GenerationConfig {
         sid,
@@ -708,7 +727,14 @@ fn render(
         .ok_or_else(|| "synthesis returned no audio".to_string())?;
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))
         .map_err(|e| format!("mkdir: {e}"))?;
-    if !audio.save(out.to_string_lossy().as_ref()) {
+    let volume = volume.clamp(0.0, 1.0);
+    let wrote = if volume < 1.0 {
+        let scaled = apply_gain(audio.samples(), volume);
+        sherpa_onnx::write(out.to_string_lossy().as_ref(), &scaled, audio.sample_rate())
+    } else {
+        audio.save(out.to_string_lossy().as_ref())
+    };
+    if !wrote {
         return Err(format!("could not write {}", out.display()));
     }
     std::fs::read(out).map_err(|e| format!("read {}: {e}", out.display()))
@@ -794,6 +820,28 @@ fn parse_tts(message: &str) -> Option<TtsArgs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_gain_scales_and_clamps() {
+        let samples = [0.5f32, -0.5, 1.0, -1.0];
+        assert_eq!(
+            apply_gain(&samples, 1.0),
+            samples.to_vec(),
+            "unity is a no-op"
+        );
+        assert_eq!(apply_gain(&samples, 0.5), vec![0.25, -0.25, 0.5, -0.5]);
+        assert_eq!(apply_gain(&samples, 0.0), vec![0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            apply_gain(&samples, 2.0),
+            samples.to_vec(),
+            "gain clamps to 1.0, samples stay within -1..=1"
+        );
+        assert_eq!(
+            apply_gain(&samples, -1.0),
+            vec![0.0, 0.0, 0.0, 0.0],
+            "negative gain clamps to 0.0"
+        );
+    }
 
     #[test]
     fn dedup_evicts_oldest() {
