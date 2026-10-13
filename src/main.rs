@@ -655,6 +655,10 @@ async fn run_session(
                     };
                     send_container(&write_shared, ack).await;
                 }
+                Some(ModulePayload::Shutdown(_)) => {
+                    info!("Engine requested shutdown — exiting");
+                    std::process::exit(0);
+                }
                 _ => {}
         }
     }
