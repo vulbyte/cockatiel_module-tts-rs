@@ -352,7 +352,7 @@ fn ack_in_process(
     audio_type: String,
 ) -> ContainerForEngine {
     ContainerForEngine {
-        version: 2,
+        version: 3,
         auth_token: s.auth_token.clone(),
         module_name: s.module_name.clone(),
         module_instance_uuid7: s.instance_uuid7.clone(),
@@ -436,7 +436,7 @@ async fn run_session(
     // specific commands nothing else — so this module no longer receives (and
     // has to discard) every chat message.
     let commands = ContainerForEngine {
-        version: 2,
+        version: 3,
         auth_token: session.auth_token.clone(),
         module_name: session.module_name.clone(),
         module_instance_uuid7: session.instance_uuid7.clone(),
@@ -489,7 +489,7 @@ async fn run_session(
             match container.payload {
                 Some(ModulePayload::AuthVerify(_)) => {
                     let reply = ContainerForEngine {
-                        version: 2,
+                        version: 3,
                         auth_token: session.auth_token.clone(),
                         module_name: session.module_name.clone(),
                         module_instance_uuid7: session.instance_uuid7.clone(),
@@ -502,7 +502,7 @@ async fn run_session(
                 Some(ModulePayload::MessagePreProcess(pre)) => {
                     if !pre.message_uuid7.is_empty() {
                         let receipt = ContainerForEngine {
-                            version: 2,
+                            version: 3,
                             auth_token: session.auth_token.clone(),
                             module_name: session.module_name.clone(),
                             module_instance_uuid7: session.instance_uuid7.clone(),
@@ -515,7 +515,7 @@ async fn run_session(
                     // Pass-through ack so a stray pre-process frame never
                     // stalls the chain (this module renders in-process).
                     let ack = ContainerForEngine {
-                        version: 2,
+                        version: 3,
                         auth_token: session.auth_token.clone(),
                         module_name: session.module_name.clone(),
                         module_instance_uuid7: session.instance_uuid7.clone(),
@@ -531,7 +531,7 @@ async fn run_session(
                 Some(ModulePayload::MessageInProcess(process)) => {
                     if !process.message_uuid7.is_empty() {
                         let receipt = ContainerForEngine {
-                            version: 2,
+                            version: 3,
                             auth_token: session.auth_token.clone(),
                             module_name: session.module_name.clone(),
                             module_instance_uuid7: session.instance_uuid7.clone(),
@@ -630,7 +630,7 @@ async fn run_session(
                     // chain — mirroring the pre-process arm.
                     if !post.message_uuid7.is_empty() {
                         let receipt = ContainerForEngine {
-                            version: 2,
+                            version: 3,
                             auth_token: session.auth_token.clone(),
                             module_name: session.module_name.clone(),
                             module_instance_uuid7: session.instance_uuid7.clone(),
@@ -641,7 +641,7 @@ async fn run_session(
                         send_container(&write_shared, receipt).await;
                     }
                     let ack = ContainerForEngine {
-                        version: 2,
+                        version: 3,
                         auth_token: session.auth_token.clone(),
                         module_name: session.module_name.clone(),
                         module_instance_uuid7: session.instance_uuid7.clone(),
