@@ -33,6 +33,9 @@
   "launch_command": "cargo",
   "min_rank": 0.4000000059604645,
   "name": "tts-rs",
+  "permissions": [
+    "userdb:write-user-config"
+  ],
   "price": 0,
   "release": {
     "base_url": "https://github.com/vulbyte/cockatiel_module-tts-rs/releases/download",

@@ -25,15 +25,99 @@ majority of users should use.
 ## Command
 
 ```
-!tts [-v <id>] <prompt>
+!tts [-v <id>] [-r|-s <speed>] [-p <pitch>] [-prompt <instruction>] [--<extra> <value>...] <text>
 ```
 
-- `<prompt>` is spoken aloud.
+- `<text>` is spoken aloud. Values may be quoted (`-prompt "warm narrator"`).
 - `-v <id>` (or `-v:<id>`) picks the voice/speaker id **for that message only**,
-  overriding the configured default. If no `-v` is given, the default (`v`) is
-  used. Valid ids depend on the model (0–903 for the default `libritts_r`
-  bundle). The engine parses the flag and passes it to the module; `!help tts-rs`
-  lists it.
+  overriding both your saved per-user voice and the configured default. Valid
+  ids depend on the model (0–903 for the default `libritts_r` bundle).
+- `-r <speed>` / `-s <speed>` (inline `-r:1.5` also works) sets the speaking
+  rate/speed, clamped to `0.25..=4.0` (default `1.0`).
+- `-p <pitch>` sets pitch (finite float, e.g. semitones; clamped `-24..=24`).
+- `-prompt <text>` (aliases `-i` / `-instruction`) sets a prompt/instruction for
+  LLM-capable TTS models; it is **not** spoken.
+- Any other flag with a value (e.g. `-temperature 0.7`, `-top_p 0.9`,
+  `-language en`, `-speaker 3`) is captured as a generic extra setting and is
+  not spoken. Values are JSON-parsed when valid, otherwise kept as strings.
+
+The engine parses the core flags and passes them to the module; `!help tts-rs`
+lists `-v`, `-r`, `-s`, `-p`, and `-prompt`.
+
+## Saving per-user defaults (`!tts set`)
+
+Save your own default voice, rate, pitch, prompt, volume, and extra model
+settings with `!tts set` (or the existing `!config` commands — both write the
+same `tts` namespace):
+
+```
+!tts set -v 128
+!tts set -r 1.2
+!tts set -p -2
+!tts set -prompt "warm narrator"
+!tts set -v 128 -r 1.2 -p -2 -prompt "warm narrator" -temperature 0.7
+!tts set voice 128 rate 1.2 pitch -2 prompt "warm narrator"
+!tts set -v:128 -volume 0.8
+!tts set voice reset
+!tts set -prompt none
+!tts set -temperature null
+```
+
+- Keys accept an optional leading `-`, bare key names, or `key:value` inline
+  form. Aliases: `-v`/`voice`, `-r`/`-s`/`rate`/`speed`,
+  `-p`/`pitch`, `-prompt`/`-i`/`-instruction`/`prompt`/`instruction`,
+  and `volume`.
+- Values for known keys are validated: voice is a non-negative integer, rate is
+  normalized to `0.25..=4.0`, pitch to `-24..=24`, volume to `0.0..=1.0`, and
+  prompt must be a string.
+- Unknown keys (e.g. `temperature`, `top_p`, `language`) are saved as generic
+  extras. Values are JSON-parsed when valid (numbers, booleans, objects,
+  arrays), otherwise stored as strings.
+- `reset`, `none`, `unset`, or JSON `null` clears the key.
+- Bare `!tts set` replies with usage and your saved settings. `!tts set ...`
+  always replies in chat and never speaks. Multiple settings can be set in one
+  command.
+
+## Per-user config (`UserData.user_config`)
+
+The same settings can be managed with the `user-config` module (`!config`):
+
+```
+!config set tts voice 250
+!config set tts volume 0.8
+!config set tts rate 1.2
+!config set tts pitch -2
+!config set tts prompt "warm narrator"
+!config set tts temperature 0.7
+!config reset tts voice
+```
+
+The engine stores this under the user's `user_config` and enriches every chat
+message with `UserData.user_config`, a `map<string, string>` of module
+namespace -> JSON string. TTS reads the `"tts"` namespace (falling back to the
+legacy `"tts-rs"` key), parses it as a JSON object, and accepts:
+
+| field | meaning |
+| --- | --- |
+| `voice` (aliases `v`, `speaker_id`) | non-negative speaker id, as a JSON number or numeric string |
+| `volume` | optional number/numeric string in `0.0..=1.0` |
+| `rate` (alias `speed`) | positive finite rate/speed, clamped `0.25..=4.0` (number or numeric string) |
+| `pitch` | finite pitch, clamped `-24..=24` (number or numeric string) |
+| `prompt` (alias `instruction`) | prompt/instruction string (not spoken) |
+| any other key | preserved as a generic extra setting (e.g. `temperature`, `language`) |
+
+Precedence is: per-message flag > saved user config > module config default
+(for voice, rate/speed, pitch, and prompt; extras merge with per-message keys
+winning). A per-message flag on `!tts ...` still overrides the saved default
+for that message only; saved defaults only affect messages that omit that
+flag. Volume uses the user config value when valid, otherwise the module
+`config.volume`. Malformed user config is ignored (falls back to the module
+defaults) and never breaks rendering.
+
+Rate/speed maps to sherpa-onnx `GenerationConfig.speed`. Pitch, prompt, and all
+extra settings are forwarded through `GenerationConfig.extra` for capable
+models (VITS models may ignore prompt/pitch). The prompt is never prepended to
+or spoken as the text.
 
 ## Config (`config.json` → `module_specific`)
 
@@ -44,6 +128,10 @@ majority of users should use.
 | `max_audio_bytes` | `5242880` | drop audio larger than this |
 | `play_locally` | `false` | also play on this machine |
 | `v` | `0` | **default voice/speaker id** — the `-v` flag alias; auto-filled on first start |
+| `volume` | `1.0` | output gain (clamped `0.0..=1.0`) unless overridden by per-user config |
+| `rate` | `1.0` | default speaking rate/speed (clamped `0.25..=4.0`) |
+| `pitch` | `null` | optional default pitch (forwarded via the extra map) |
+| `prompt` | `""` | optional default prompt/instruction for LLM-capable models (not spoken) |
 | `reconnect_base_secs` / `reconnect_max_secs` | `1` / `30` | engine reconnect backoff |
 
 ### Changing the voice
